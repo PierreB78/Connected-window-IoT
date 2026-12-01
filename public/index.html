@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant d'aération</title>
+<style>
+  :root {
+    --fond: #f4f6f8;
+    --carte: #ffffff;
+    --texte: #1c2430;
+    --doux: #5f6b7a;
+    --bord: #dde3ea;
+    --bleu: #1f6fd1;
+    --vert: #1d9e75;
+    --orange: #d9822b;
+    --rouge: #d64545;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fond: #12161c;
+      --carte: #1b212a;
+      --texte: #e6ebf1;
+      --doux: #98a4b3;
+      --bord: #2c3540;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--fond);
+    color: var(--texte);
+  }
+  [hidden] { display: none !important; }
+
+  /* Écran de connexion */
+  #ecran-connexion {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+  }
+  .boite-connexion {
+    width: 100%;
+    max-width: 360px;
+    background: var(--carte);
+    border: 1px solid var(--bord);
+    border-radius: 12px;
+    padding: 24px;
+  }
+  .boite-connexion h1 { margin: 0 0 4px; font-size: 1.3rem; }
+  .boite-connexion p { margin: 0 0 20px; color: var(--doux); }
+  label { display: block; font-size: .85rem; color: var(--doux); margin-bottom: 4px; }
+  input {
+    width: 100%;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    border: 1px solid var(--bord);
+    border-radius: 8px;
+    background: var(--fond);
+    color: var(--texte);
+    font-size: 1rem;
+  }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid var(--bord);
+    border-radius: 8px;
+    padding: 10px 14px;
+    background: var(--carte);
+    color: var(--texte);
+  }
+  button.principal { background: var(--bleu); border-color: var(--bleu); color: #fff; width: 100%; }
+  button:disabled { opacity: .5; cursor: default; }
+  .erreur { color: var(--rouge); font-size: .9rem; min-height: 1.2em; margin: 10px 0 0; }
+
+  /* Application */
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  header h1 { margin: 0; font-size: 1.3rem; }
+  .connexion-esp {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: .85rem;
+    color: var(--doux);
+  }
+  .pastille { width: 10px; height: 10px; border-radius: 50%; background: var(--doux); }
+  .pastille.en-ligne { background: var(--vert); }
+  .pastille.hors-ligne { background: var(--rouge); }
+
+  .bandeau {
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    font-weight: 600;
+  }
+  .bandeau.conseil { background: color-mix(in srgb, var(--bleu) 14%, var(--carte)); border: 1px solid var(--bleu); }
+  .bandeau.alerte { background: var(--rouge); color: #fff; animation: clignote 1s infinite; }
+  @keyframes clignote { 50% { opacity: .65; } }
+
+  .grille {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .carte {
+    background: var(--carte);
+    border: 1px solid var(--bord);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .carte h2 { margin: 0 0 8px; font-size: .85rem; font-weight: 500; color: var(--doux); }
+  .valeur { font-size: 2rem; font-weight: 700; }
+  .sous { font-size: .85rem; color: var(--doux); margin-top: 4px; }
+  .etat-ok { color: var(--vert); }
+  .etat-attention { color: var(--orange); }
+
+  .commandes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .modes { display: inline-flex; border: 1px solid var(--bord); border-radius: 8px; overflow: hidden; }
+  .modes button { border: 0; border-radius: 0; }
+  .modes button.actif { background: var(--bleu); color: #fff; }
+  .note { font-size: .8rem; color: var(--doux); margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<!-- ========== ÉCRAN DE CONNEXION ========== -->
+<section id="ecran-connexion">
+  <form class="boite-connexion" id="form-connexion">
+    <h1>Assistant d'aération</h1>
+    <p>Connectez-vous pour accéder au tableau de bord.</p>
+    <label for="email">Adresse e-mail</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="motdepasse">Mot de passe</label>
+    <input id="motdepasse" type="password" autocomplete="current-password" required>
+    <button class="principal" type="submit">Se connecter</button>
+    <p class="erreur" id="erreur-connexion"></p>
+  </form>
+</section>
+
+<!-- ========== TABLEAU DE BORD ========== -->
+<main id="ecran-app" hidden>
+  <header>
+    <div>
+      <h1>Assistant d'aération</h1>
+      <span class="connexion-esp">
+        <span class="pastille" id="pastille-esp"></span>
+        <span id="texte-esp">En attente de l'ESP32…</span>
+      </span>
+    </div>
+    <button id="btn-deconnexion">Se déconnecter</button>
+  </header>
+
+  <div class="bandeau alerte" id="bandeau-intrusion" hidden>
+    Intrusion détectée : fenêtre fermée et verrouillée.
+  </div>
+  <div class="bandeau conseil" id="bandeau-conseil">Aucun conseil pour le moment.</div>
+
+  <!-- Mesures -->
+  <div class="grille">
+    <div class="carte">
+      <h2>Température intérieure</h2>
+      <div class="valeur" id="temp-int">–</div>
+      <div class="sous" id="hum-int">Humidité : –</div>
+    </div>
+    <div class="carte">
+      <h2>Température extérieure</h2>
+      <div class="valeur" id="temp-ext">–</div>
+      <div class="sous" id="hum-ext">Humidité : –</div>
+    </div>
+    <div class="carte">
+      <h2>Écart intérieur − extérieur</h2>
+      <div class="valeur" id="ecart">–</div>
+      <div class="sous" id="pluie">Pluie : –</div>
+    </div>
+  </div>
+
+  <!-- État et commandes -->
+  <div class="grille">
+    <div class="carte">
+      <h2>Fenêtre</h2>
+      <div class="valeur" id="etat-fenetre">–</div>
+      <div class="sous" id="etat-verrou">Verrou : –</div>
+    </div>
+    <div class="carte">
+      <h2>Alarme</h2>
+      <div class="valeur" id="etat-alarme">–</div>
+      <div class="sous">Programmation dans la page Alarme (à venir)</div>
+    </div>
+  </div>
+
+  <div class="carte">
+    <h2>Commandes</h2>
+    <div class="modes" role="group" aria-label="Mode">
+      <button id="btn-auto" data-mode="auto">Automatique</button>
+      <button id="btn-manuel" data-mode="manuel">Manuel</button>
+    </div>
+    <div class="commandes">
+      <button data-action="ouvrir">Ouvrir</button>
+      <button data-action="fermer">Fermer</button>
+      <button data-action="verrouiller">Verrouiller</button>
+      <button data-action="deverrouiller">Déverrouiller</button>
+    </div>
+    <p class="note" id="retour-commande"></p>
+  </div>
+
+  <p class="note" id="derniere-mesure">Dernière mesure : –</p>
+</main>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut }
+    from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { getDatabase, ref, onValue, set, off }
+    from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  // ---------- Configuration Firebase ----------
+  const firebaseConfig = {
+    apiKey: "AIzaSyD-jQGAkA1btbMoIj99phFlAzkvHozT0KI",
+    authDomain: "projet-oc01-aeration.firebaseapp.com",
+    databaseURL: "https://projet-oc01-aeration-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "projet-oc01-aeration",
+    storageBucket: "projet-oc01-aeration.firebasestorage.app",
+    messagingSenderId: "277844893819",
+    appId: "1:277844893819:web:721d43000da52480e082de"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getDatabase(app);
+
+  // L'ESP32 est considéré hors ligne si sa dernière mesure date de plus de 60 s
+  const DELAI_HORS_LIGNE_S = 60;
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (v, unite, decimales = 1) =>
+    (v === null || v === undefined || isNaN(v)) ? "–" : `${Number(v).toFixed(decimales)} ${unite}`;
+
+  let derniereMesure = 0;
+
+  // ---------- Connexion ----------
+  $("form-connexion").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("erreur-connexion").textContent = "";
+    try {
+      await signInWithEmailAndPassword(auth, $("email").value.trim(), $("motdepasse").value);
+    } catch (err) {
+      $("erreur-connexion").textContent = "E-mail ou mot de passe incorrect.";
+      console.error(err);
+    }
+  });
+
+  $("btn-deconnexion").addEventListener("click", () => signOut(auth));
+
+  onAuthStateChanged(auth, (utilisateur) => {
+    if (utilisateur) {
+      $("ecran-connexion").hidden = true;
+      $("ecran-app").hidden = false;
+      ecouterDonnees();
+    } else {
+      off(ref(db, "mesures"));
+      off(ref(db, "etat"));
+      $("ecran-app").hidden = true;
+      $("ecran-connexion").hidden = false;
+    }
+  });
+
+  // ---------- Lecture en temps réel ----------
+  function ecouterDonnees() {
+    onValue(ref(db, "mesures"), (snap) => {
+      const m = snap.val() || {};
+      $("temp-int").textContent = fmt(m.temp_int, "°C");
+      $("temp-ext").textContent = fmt(m.temp_ext, "°C");
+      $("hum-int").textContent = `Humidité : ${fmt(m.hum_int, "%", 0)}`;
+      $("hum-ext").textContent = `Humidité : ${fmt(m.hum_ext, "%", 0)}`;
+      $("ecart").textContent = fmt(m.ecart, "°C");
+      $("pluie").textContent = `Pluie : ${m.pluie ? "oui" : "non"}`;
+
+      derniereMesure = Number(m.horodatage) || 0;
+      $("derniere-mesure").textContent = derniereMesure
+        ? `Dernière mesure : ${new Date(derniereMesure * 1000).toLocaleString("fr-FR")}`
+        : "Dernière mesure : –";
+      majConnexionEsp();
+    });
+
+    onValue(ref(db, "etat"), (snap) => {
+      const e = snap.val() || {};
+
+      $("etat-fenetre").textContent = e.fenetre_ouverte ? "Ouverte" : "Fermée";
+      $("etat-fenetre").className = "valeur " + (e.fenetre_ouverte ? "etat-attention" : "etat-ok");
+      $("etat-verrou").textContent = `Verrou : ${e.verrou ? "verrouillée" : "libre"}`;
+
+      $("etat-alarme").textContent = e.alarme_active ? "Activée" : "Désactivée";
+      $("bandeau-intrusion").hidden = !e.intrusion;
+
+      $("bandeau-conseil").textContent = e.conseil || "Aucun conseil pour le moment.";
+
+      $("btn-auto").classList.toggle("actif", e.mode === "auto");
+      $("btn-manuel").classList.toggle("actif", e.mode === "manuel");
+    });
+  }
+
+  // Vérifie régulièrement si l'ESP32 envoie encore des mesures
+  function majConnexionEsp() {
+    if (!derniereMesure) return;
+    const age = Date.now() / 1000 - derniereMesure;
+    const enLigne = age < DELAI_HORS_LIGNE_S;
+    $("pastille-esp").className = "pastille " + (enLigne ? "en-ligne" : "hors-ligne");
+    $("texte-esp").textContent = enLigne ? "ESP32 connecté" : "ESP32 hors ligne";
+  }
+  setInterval(majConnexionEsp, 5000);
+
+  // ---------- Commandes ----------
+  document.querySelectorAll("[data-action]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await set(ref(db, "commandes/action"), btn.dataset.action);
+        $("retour-commande").textContent =
+          `Commande « ${btn.textContent} » envoyée. L'état ci-dessus se mettra à jour quand l'ESP32 l'aura exécutée.`;
+      } catch (err) {
+        $("retour-commande").textContent = "Échec de l'envoi de la commande.";
+        console.error(err);
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => set(ref(db, "etat/mode"), btn.dataset.mode));
+  });
+</script>
+</body>
+</html>

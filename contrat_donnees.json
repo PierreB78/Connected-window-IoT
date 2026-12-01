@@ -1,0 +1,39 @@
+{
+  "mesures": {
+    "temp_int": 0,
+    "hum_int": 0,
+    "temp_ext": 0,
+    "hum_ext": 0,
+    "ecart": 0,
+    "pluie": false,
+    "horodatage": 0
+  },
+  "etat": {
+    "fenetre_ouverte": false,
+    "verrou": false,
+    "mode": "auto",
+    "conseil": "",
+    "alarme_active": false,
+    "intrusion": false,
+    "en_ligne": false
+  },
+  "commandes": {
+    "action": "aucune"
+  },
+  "reglages": {
+    "seuil_ouverture": 2.0,
+    "seuil_fermeture": 0.5,
+    "temp_min_int": 19,
+    "meteo_active": true,
+    "alarme_plage": {
+      "active": false,
+      "debut": "23:00",
+      "fin": "07:00"
+    },
+    "vacances": {
+      "active": false,
+      "du": "",
+      "au": ""
+    }
+  }
+}
