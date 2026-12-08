@@ -10,7 +10,7 @@
   },
   "etat": {
     "fenetre_ouverte": false,
-    "verrou": false,
+    "verrou": true,
     "mode": "auto",
     "conseil": "",
     "alarme_active": false,
@@ -21,10 +21,11 @@
     "action": "aucune"
   },
   "reglages": {
-    "seuil_ouverture": 2.0,
-    "seuil_fermeture": 0.5,
-    "temp_min_int": 19,
-    "meteo_active": true,
+    "temp_visee": 22.0,
+    "hum_max": 70.0,
+    "ecart_min": 1.0,
+    "alarme_manuelle": false,
+    "meteo_active": false,
     "alarme_plage": {
       "active": false,
       "debut": "23:00",
