@@ -6,12 +6,12 @@
     SHT31 intérieur    : SDA 21, SCL 22 (adresse 0x44)
     SHT31 extérieur    : SDA 18, SCL 19 (adresse 0x44, second bus I2C)
     PIR                : 23
-    Servo fenêtre      : 2
-    Servo verrou       : 15
+    Servo verrou       : 14
+    Servo fenêtre      : 15
     Bouton             : 4  (entre la broche et GND)
     LED                : 32
     Buzzer             : 33
-    Contact magnétique : 27 (entre la broche et GND)   <-- NOUVEAU
+    Contact magnétique : 27
 
   Bibliothèques à installer : Adafruit SHT31, ESP32Servo, ArduinoJson (Benoit Blanchon).
   WiFi, WiFiClientSecure, HTTPClient et time.h sont fournies avec la carte ESP32.
@@ -27,10 +27,10 @@
 #include <time.h>
 
 // =========================== À REMPLIR ===========================
-const char* WIFI_SSID = "NOM_DU_WIFI";
-const char* WIFI_MDP  = "MOT_DE_PASSE_WIFI";
+const char* WIFI_SSID = "Livebox-F820";
+const char* WIFI_MDP  = "2w4Xs5fvrJweSY5pJn";
 const char* ESP_EMAIL = "esp32@oc01.fr";              // compte créé dans Firebase Authentication
-const char* ESP_MDP   = "MOT_DE_PASSE_DU_COMPTE_ESP32";
+const char* ESP_MDP   = "irvin_pierre";
 // =================================================================
 
 const char* API_KEY = "AIzaSyD-jQGAkA1btbMoIj99phFlAzkvHozT0KI";
@@ -42,22 +42,18 @@ const int I2C_SCL_INT = 22;
 const int I2C_SDA_EXT = 18;
 const int I2C_SCL_EXT = 19;
 const int PIN_PIR     = 23;
-const int servPinFen  = 2;
-const int servPinLock = 15;
+const int servPinLock = 14;  // Verrou sur GPIO 14
+const int servPinFen  = 15;  // Fenêtre sur GPIO 15
 const int buttonPin   = 4;
 const int ledPin      = 32;
 const int buzzPin     = 33;
 const int contactPin  = 27;
 
-// Niveau lu sur le contact quand l'aimant est en face (fenêtre fermée).
-// À vérifier au moniteur série : remplacer par HIGH si c'est l'inverse.
-const int NIVEAU_CONTACT_FERME = LOW;
-
-// ---------- Positions des servos ----------
-const int FEN_FERMEE    = 0;
-const int FEN_OUVERTE   = 90;
-const int VERROU_BLOQUE = 0;
-const int VERROU_LIBRE  = 90;
+// ---------- Positions calibrées des servos ----------
+const int FEN_FERMEE    = 87;
+const int FEN_OUVERTE   = 65;
+const int VERROU_BLOQUE = 90;
+const int VERROU_LIBRE  = 160;
 
 // ---------- Mesures ----------
 float tempInt = 20.0;
@@ -93,17 +89,18 @@ bool pluieProbable  = false;
 String conseil      = "";
 bool etatModifie    = true;    // vrai quand l'application doit être mise à jour tout de suite
 
-// ---------- Temporisations ----------
-int dernierEtatBouton = HIGH;
-unsigned long dernierAppui = 0;
+// ---------- Temporisations & Anti-rebond ----------
 unsigned long dernierMouvement = 0;
 unsigned long derniereActionManuelle = 0;
 bool actionManuelleFaite = false;
-unsigned long debutIntrusion = 0;
 
-const unsigned long DELAI_MIN             = 60000;            // anti-à-coups entre deux mouvements automatiques
-const unsigned long SUSPENSION_MANUELLE   = 30UL * 60 * 1000; // pas d'action automatique 30 min après une action manuelle
-const unsigned long DUREE_ALARME          = 10000;            // durée du signal sonore et lumineux
+int etatAimantStable = -1;
+int derniereLectureAimant = -1;
+unsigned long dernierChangementAimant = 0;
+const unsigned long DELAI_ANTI_REBOND_AIMANT = 150;
+
+const unsigned long DELAI_MIN = 5000;               // anti-à-coups entre deux mouvements automatiques
+const unsigned long SUSPENSION_MANUELLE   = 1800000; // 30 minutes : pas d'action auto après une action manuelle
 const unsigned long INTERVALLE_CAPTEURS   = 2000;
 const unsigned long INTERVALLE_COMMANDES  = 2000;
 const unsigned long INTERVALLE_ENVOI      = 10000;
@@ -123,6 +120,7 @@ Servo servoLock;
 // ---------- Firebase ----------
 WiFiClientSecure clientDb;
 String idToken = "";
+String reponseFirebase = "";
 unsigned long jetonObtenu = 0;
 unsigned long dureeJeton = 0;
 
@@ -132,7 +130,6 @@ void lirePIR();
 void lireContact();
 void gererBouton();
 void gererFenetre();
-void gererAlarme();
 void calculerAlarme();
 void declencherIntrusion();
 void ouvrirFenetre();
@@ -144,7 +141,7 @@ void afficherInfos();
 void connecterWifi();
 void verifierWifi();
 bool firebaseConnexion();
-int fbRequete(String methode, String chemin, String corps, String* reponse);
+int fbRequete(String methode, String chemin, String corps);
 void lireCommandes();
 void executerCommande(String action);
 void lireReglages();
@@ -155,15 +152,27 @@ void ajouterEvenement(String type, String message);
 int enMinutes(String hhmm);
 float arrondi(float v);
 
+volatile bool appuiBoutonDetecte = false;
+void IRAM_ATTR isrBouton() {
+  static unsigned long dernierIsr = 0;
+  if (millis() - dernierIsr > 350) {
+    appuiBoutonDetecte = true;
+    dernierIsr = millis();
+  }
+}
 
 // =================================================================
 void setup() {
   Serial.begin(115200);
   pinMode(buttonPin, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(buttonPin), isrBouton, FALLING);
+
   pinMode(contactPin, INPUT_PULLUP);
-  pinMode(PIN_PIR, INPUT);
+  pinMode(PIN_PIR, INPUT_PULLDOWN);
   pinMode(ledPin, OUTPUT);
   pinMode(buzzPin, OUTPUT);
+  digitalWrite(ledPin, LOW);
+  digitalWrite(buzzPin, LOW);
 
   I2C_Int.begin(I2C_SDA_INT, I2C_SCL_INT);
   I2C_Ext.begin(I2C_SDA_EXT, I2C_SCL_EXT);
@@ -173,6 +182,7 @@ void setup() {
   servoFenetre.attach(servPinFen);
   servoLock.attach(servPinLock);
   servoFenetre.write(FEN_FERMEE);
+  delay(400);
   servoLock.write(VERROU_BLOQUE);
 
   connecterWifi();
@@ -190,7 +200,6 @@ void loop() {
   lirePIR();
   lireContact();
   gererBouton();
-  gererAlarme();
 
   // Tâches périodiques locales
   if (millis() - tCapteurs >= INTERVALLE_CAPTEURS) {
@@ -277,30 +286,50 @@ void lirePIR() {
 }
 
 void lireContact() {
-  bool ferme = (digitalRead(contactPin) == NIVEAU_CONTACT_FERME);
-  if (ferme != contactFerme) {
-    contactFerme = ferme;
-    etatModifie = true;
-    Serial.println(ferme ? "Contact : fenêtre fermée" : "Contact : fenêtre ouverte");
+  int lectureAimant = digitalRead(contactPin);
+
+  if (lectureAimant != derniereLectureAimant) {
+    derniereLectureAimant = lectureAimant;
+    dernierChangementAimant = millis();
+  }
+
+  if ((millis() - dernierChangementAimant) >= DELAI_ANTI_REBOND_AIMANT) {
+    if (lectureAimant != etatAimantStable) {
+      etatAimantStable = lectureAimant;
+      // Logique inversée : HIGH = aimant présent (fenêtre plaquée)
+      contactFerme = (etatAimantStable == HIGH);
+      etatModifie = true;
+
+      if (contactFerme) {
+        Serial.println("[CAPTEUR AIMANT] DÉTECTÉ (Fenêtre plaquée)");
+      } else {
+        Serial.println("[CAPTEUR AIMANT] NON DÉTECTÉ (Fenêtre écartée)");
+      }
+    }
   }
 }
 
 
 // ======================= DÉCISION =======================
 void gererBouton() {
-  int etat = digitalRead(buttonPin);
-  if (dernierEtatBouton == HIGH && etat == LOW && millis() - dernierAppui > 300) {
-    dernierAppui = millis();
-    if (intrusionEnCours) {
-      Serial.println("Bouton ignoré : intrusion en cours");
-    } else {
-      if (fenetreOuverte) fermerFenetre();
-      else ouvrirFenetre();
+  if (!appuiBoutonDetecte) {
+    return;
+  }
+  appuiBoutonDetecte = false;
+
+  if (intrusionEnCours) {
+    Serial.println("Bouton ignoré : intrusion en cours");
+  } else {
+    if (fenetreOuverte) {
+      fermerFenetre();
       marquerActionManuelle();
-      ajouterEvenement("bouton", fenetreOuverte ? "Fenêtre ouverte avec le bouton" : "Fenêtre fermée avec le bouton");
+      ajouterEvenement("bouton", "Fenêtre fermée avec le bouton");
+    } else {
+      ouvrirFenetre();
+      marquerActionManuelle();
+      ajouterEvenement("bouton", "Fenêtre ouverte avec le bouton");
     }
   }
-  dernierEtatBouton = etat;
 }
 
 void gererFenetre() {
@@ -318,12 +347,12 @@ void gererFenetre() {
 
   // Conseil affiché dans l'application (calculé dans les deux modes)
   String nouveauConseil;
-  if (intrusionEnCours)            nouveauConseil = "Intrusion détectée : fenêtre fermée et verrouillée";
-  else if (!meteoOk)               nouveauConseil = "Gardez la fenêtre fermée : humidité extérieure élevée, pluie probable";
-  else if (tropChaud)              nouveauConseil = "Ouvrez la fenêtre : il fait " + String(tempInt - tempExt, 1) + " °C de moins dehors";
-  else if (tropHumide)             nouveauConseil = "Ouvrez la fenêtre : l'air intérieur est trop humide";
+  if (intrusionEnCours)             nouveauConseil = "Intrusion détectée : fenêtre fermée et verrouillée";
+  else if (!meteoOk)                nouveauConseil = "Gardez la fenêtre fermée : humidité extérieure élevée, pluie probable";
+  else if (tropChaud)               nouveauConseil = "Ouvrez la fenêtre : il fait " + String(tempInt - tempExt, 1) + " °C de moins dehors";
+  else if (tropHumide)              nouveauConseil = "Ouvrez la fenêtre : l'air intérieur est trop humide";
   else if (tempExt > tempInt + 0.5) nouveauConseil = "Gardez la fenêtre fermée : il fait plus chaud dehors";
-  else                             nouveauConseil = "Rien à faire pour le moment";
+  else                              nouveauConseil = "Rien à faire pour le moment";
   if (nouveauConseil != conseil) {
     conseil = nouveauConseil;
     etatModifie = true;
@@ -373,32 +402,32 @@ void calculerAlarme() {
   if (active != alarmeActivee) {
     alarmeActivee = active;
     etatModifie = true;
-    Serial.println(active ? "Alarme activée" : "Alarme désactivée");
+    if (active) {
+      Serial.println("Alarme activée");
+    } else {
+      Serial.println("Alarme désactivée");
+    }
   }
 }
 
 void declencherIntrusion() {
   intrusionEnCours = true;
-  debutIntrusion = millis();
   Serial.println("[ALARME] Intrusion : fermeture et verrouillage");
   fermerFenetre();
   etatModifie = true;
   ajouterEvenement("intrusion", "Intrusion détectée : fenêtre fermée et verrouillée");
-}
 
-void gererAlarme() {
-  if (!intrusionEnCours) return;
-  if (millis() - debutIntrusion > DUREE_ALARME) {
-    intrusionEnCours = false;
+  // 15 bips simples (environ 6 secondes)
+  for (int i = 0; i < 15; i++) {
+    digitalWrite(ledPin, HIGH);
+    digitalWrite(buzzPin, HIGH);
+    delay(200);
     digitalWrite(ledPin, LOW);
     digitalWrite(buzzPin, LOW);
-    etatModifie = true;
-    return;
+    delay(200);
   }
-  // Clignotement sans bloquer le programme : 200 ms allumé, 200 ms éteint
-  bool allume = ((millis() - debutIntrusion) / 200) % 2 == 0;
-  digitalWrite(ledPin, allume ? HIGH : LOW);
-  digitalWrite(buzzPin, allume ? HIGH : LOW);
+
+  intrusionEnCours = false;
 }
 
 
@@ -420,18 +449,12 @@ void fermerFenetre() {
   fenetreOuverte = false;
   dernierMouvement = millis();
   etatModifie = true;
-  delay(800);
+  delay(1000);
   verrouiller();
 }
 
 void verrouiller() {
-  lireContact();
-  if (!contactFerme) {
-    // Le contact ne voit pas l'aimant : la fenêtre n'est pas vraiment fermée
-    Serial.println("[ALERTE] Fenêtre pas fermée : verrouillage annulé");
-    ajouterEvenement("bloquee", "Fenêtre bloquée : verrouillage impossible");
-    return;
-  }
+  // Verrouillage systématique (le capteur magnétique sert uniquement d'indicateur)
   servoLock.write(VERROU_BLOQUE);
   verrouille = true;
   etatModifie = true;
@@ -475,6 +498,11 @@ void verifierWifi() {
 // ======================= FIREBASE =======================
 // Connexion avec le compte ESP32 : renvoie un jeton valable environ une heure
 bool firebaseConnexion() {
+  // Anti-blocage Firebase (attend 30s entre deux tentatives)
+  static unsigned long dernierEssai = 0;
+  if (dernierEssai != 0 && millis() - dernierEssai < 30000) return false;
+  dernierEssai = millis();
+
   WiFiClientSecure clientAuth;
   clientAuth.setInsecure();
   HTTPClient http;
@@ -494,7 +522,10 @@ bool firebaseConnexion() {
   http.end();
 
   if (code != 200) {
-    Serial.printf("[Firebase] Connexion refusée (%d) : %s\n", code, reponse.c_str());
+    Serial.print("[Firebase] Connexion refusée (");
+    Serial.print(code);
+    Serial.print(") : ");
+    Serial.println(reponse);
     return false;
   }
   JsonDocument doc;
@@ -509,7 +540,7 @@ bool firebaseConnexion() {
 }
 
 // Requête vers la base : methode = "GET", "PUT", "PATCH" ou "POST"
-int fbRequete(String methode, String chemin, String corps, String* reponse) {
+int fbRequete(String methode, String chemin, String corps) {
   if (WiFi.status() != WL_CONNECTED) return -1;
   if (idToken == "" || millis() - jetonObtenu > dureeJeton) {
     if (!firebaseConnexion()) return -1;
@@ -526,32 +557,42 @@ int fbRequete(String methode, String chemin, String corps, String* reponse) {
   else if (methode == "PATCH") code = http.PATCH(corps);
   else                         code = http.POST(corps);
 
-  if (reponse != nullptr && code > 0) *reponse = http.getString();
+  if (code > 0) {
+    reponseFirebase = http.getString();
+  }
   http.end();
 
   if (code == 401) idToken = "";   // jeton refusé : reconnexion à la prochaine requête
-  if (code != 200) Serial.printf("[Firebase] %s %s -> erreur %d\n", methode.c_str(), chemin.c_str(), code);
+  if (code != 200) {
+    Serial.print("[Firebase] ");
+    Serial.print(methode);
+    Serial.print(" ");
+    Serial.print(chemin);
+    Serial.print(" -> erreur ");
+    Serial.println(code);
+  }
   return code;
 }
 
 // Lit le bouton cliqué dans l'application et le mode choisi
 void lireCommandes() {
-  String reponse;
-  if (fbRequete("GET", "/commandes/action", "", &reponse) == 200) {
-    reponse.replace("\"", "");
-    reponse.trim();
-    if (reponse != "aucune" && reponse != "null" && reponse != "") {
-      executerCommande(reponse);
+  if (fbRequete("GET", "/commandes/action", "") == 200) {
+    String action = reponseFirebase;
+    action.replace("\"", "");
+    action.trim();
+    if (action != "aucune" && action != "null" && action != "") {
+      executerCommande(action);
       // Remise à zéro : permet de recliquer sur le même bouton
-      fbRequete("PUT", "/commandes/action", "\"aucune\"", nullptr);
+      fbRequete("PUT", "/commandes/action", "\"aucune\"");
     }
   }
 
-  if (fbRequete("GET", "/etat/mode", "", &reponse) == 200) {
-    reponse.replace("\"", "");
-    reponse.trim();
-    if ((reponse == "auto" || reponse == "manuel") && reponse != mode) {
-      mode = reponse;
+  if (fbRequete("GET", "/etat/mode", "") == 200) {
+    String nouveauMode = reponseFirebase;
+    nouveauMode.replace("\"", "");
+    nouveauMode.trim();
+    if ((nouveauMode == "auto" || nouveauMode == "manuel") && nouveauMode != mode) {
+      mode = nouveauMode;
       Serial.println("Mode : " + mode);
       ajouterEvenement("mode", "Passage en mode " + mode);
     }
@@ -575,21 +616,20 @@ void executerCommande(String action) {
 
 // Lit les seuils et la programmation de l'alarme choisis dans l'application
 void lireReglages() {
-  String reponse;
-  if (fbRequete("GET", "/reglages", "", &reponse) != 200) return;
+  if (fbRequete("GET", "/reglages", "") != 200) return;
   JsonDocument doc;
-  if (deserializeJson(doc, reponse)) return;
+  if (deserializeJson(doc, reponseFirebase)) return;
 
-  tempVisee      = doc["temp_visee"] | tempVisee;
-  humMax         = doc["hum_max"] | humMax;
-  ecartMin       = doc["ecart_min"] | ecartMin;
-  alarmeManuelle = doc["alarme_manuelle"] | alarmeManuelle;
-  plageActive    = doc["alarme_plage"]["active"] | plageActive;
-  vacancesActive = doc["vacances"]["active"] | vacancesActive;
-  if (doc["alarme_plage"]["debut"].is<const char*>()) plageDebut = doc["alarme_plage"]["debut"].as<String>();
-  if (doc["alarme_plage"]["fin"].is<const char*>())   plageFin   = doc["alarme_plage"]["fin"].as<String>();
-  if (doc["vacances"]["du"].is<const char*>())        vacancesDu = doc["vacances"]["du"].as<String>();
-  if (doc["vacances"]["au"].is<const char*>())        vacancesAu = doc["vacances"]["au"].as<String>();
+  if (!doc["temp_visee"].isNull())               tempVisee      = doc["temp_visee"];
+  if (!doc["hum_max"].isNull())                  humMax         = doc["hum_max"];
+  if (!doc["ecart_min"].isNull())                ecartMin       = doc["ecart_min"];
+  if (!doc["alarme_manuelle"].isNull())          alarmeManuelle = doc["alarme_manuelle"];
+  if (!doc["alarme_plage"]["active"].isNull())   plageActive    = doc["alarme_plage"]["active"];
+  if (!doc["vacances"]["active"].isNull())       vacancesActive = doc["vacances"]["active"];
+  if (!doc["alarme_plage"]["debut"].isNull())    plageDebut     = doc["alarme_plage"]["debut"].as<String>();
+  if (!doc["alarme_plage"]["fin"].isNull())      plageFin       = doc["alarme_plage"]["fin"].as<String>();
+  if (!doc["vacances"]["du"].isNull())           vacancesDu     = doc["vacances"]["du"].as<String>();
+  if (!doc["vacances"]["au"].isNull())           vacancesAu     = doc["vacances"]["au"].as<String>();
 }
 
 void envoyerMesures() {
@@ -603,7 +643,7 @@ void envoyerMesures() {
   doc["horodatage"] = (long) time(nullptr);
   String corps;
   serializeJson(doc, corps);
-  fbRequete("PATCH", "/mesures", corps, nullptr);
+  fbRequete("PATCH", "/mesures", corps);
 }
 
 // N'écrit pas "mode" : c'est l'application qui le choisit
@@ -617,7 +657,7 @@ void envoyerEtat() {
   doc["en_ligne"]        = true;
   String corps;
   serializeJson(doc, corps);
-  if (fbRequete("PATCH", "/etat", corps, nullptr) == 200) etatModifie = false;
+  if (fbRequete("PATCH", "/etat", corps) == 200) etatModifie = false;
 }
 
 // Une mesure par minute, pour les courbes de l'application
@@ -632,7 +672,7 @@ void enregistrerHistorique() {
   doc["horodatage"] = maintenant;
   String corps;
   serializeJson(doc, corps);
-  fbRequete("POST", "/historique", corps, nullptr);
+  fbRequete("POST", "/historique", corps);
 }
 
 // Journal des événements affiché dans l'application
@@ -645,7 +685,7 @@ void ajouterEvenement(String type, String message) {
   doc["horodatage"] = (long) time(nullptr);
   String corps;
   serializeJson(doc, corps);
-  fbRequete("POST", "/evenements", corps, nullptr);
+  fbRequete("POST", "/evenements", corps);
 }
 
 
@@ -659,12 +699,34 @@ float arrondi(float v) {
 }
 
 void afficherInfos() {
-  Serial.printf("Int : %.1f °C, %.0f %%  |  Ext : %.1f °C, %.0f %%\n", tempInt, humInt, tempExt, humExt);
-  Serial.printf("Fenêtre : %s, %s  |  Mode : %s  |  Alarme : %s  |  PIR : %s\n",
-                contactFerme ? "fermée" : "ouverte",
-                verrouille ? "verrouillée" : "libre",
-                mode.c_str(),
-                alarmeActivee ? "activée" : "désactivée",
-                pirActif ? "OUI" : "NON");
+  Serial.print("Int : ");
+  Serial.print(tempInt, 1);
+  Serial.print(" °C, ");
+  Serial.print(humInt, 0);
+  Serial.print(" %  |  Ext : ");
+  Serial.print(tempExt, 1);
+  Serial.print(" °C, ");
+  Serial.print(humExt, 0);
+  Serial.println(" %");
+
+  Serial.print("Fenêtre (aimant) : ");
+  if (contactFerme) Serial.print("plaquée");
+  else Serial.print("écartée");
+
+  Serial.print("  |  Verrou : ");
+  if (verrouille) Serial.print("verrouillé");
+  else Serial.print("libre");
+
+  Serial.print("  |  Mode : ");
+  Serial.print(mode);
+
+  Serial.print("  |  Alarme : ");
+  if (alarmeActivee) Serial.print("activée");
+  else Serial.print("désactivée");
+
+  Serial.print("  |  PIR : ");
+  if (pirActif) Serial.println("OUI");
+  else Serial.println("NON");
+
   Serial.println("Conseil : " + conseil);
 }
