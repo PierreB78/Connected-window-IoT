@@ -27,8 +27,8 @@
 #include <time.h>
 
 // =========================== À REMPLIR ===========================
-const char* WIFI_SSID = "Livebox-F820";
-const char* WIFI_MDP  = "2w4Xs5fvrJweSY5pJn";
+const char* WIFI_SSID = "Livebox-5AF0";
+const char* WIFI_MDP  = "uWUTh9UDZnafd7zWmz";
 const char* ESP_EMAIL = "esp32@oc01.fr";              // compte créé dans Firebase Authentication
 const char* ESP_MDP   = "irvin_pierre";
 // =================================================================
@@ -85,6 +85,7 @@ bool contactFerme   = true;    // position réelle, lue par le contact magnétiq
 bool pirActif       = false;
 bool alarmeActivee  = false;
 bool intrusionEnCours = false;
+bool intrusionMemorisee = false;
 bool pluieProbable  = false;
 String conseil      = "";
 bool etatModifie    = true;    // vrai quand l'application doit être mise à jour tout de suite
@@ -100,7 +101,7 @@ unsigned long dernierChangementAimant = 0;
 const unsigned long DELAI_ANTI_REBOND_AIMANT = 150;
 
 const unsigned long DELAI_MIN = 5000;               // anti-à-coups entre deux mouvements automatiques
-const unsigned long SUSPENSION_MANUELLE   = 1800000; // 30 minutes : pas d'action auto après une action manuelle
+const unsigned long SUSPENSION_MANUELLE   = 10000; // 30 minutes : pas d'action auto après une action manuelle
 const unsigned long INTERVALLE_CAPTEURS   = 2000;
 const unsigned long INTERVALLE_COMMANDES  = 2000;
 const unsigned long INTERVALLE_ENVOI      = 10000;
@@ -337,6 +338,7 @@ void gererFenetre() {
   bool tropChaud  = (tempInt > tempVisee + 0.5) && (tempExt < tempInt - ecartMin);
   bool tropHumide = (humInt > humMax) && (tempInt > 17.0);
   bool meteoOk    = (humExt < 85.0);
+
   // Conditions de fermeture
   bool tempOk = (tempInt < tempVisee - 0.5) || (tempExt > tempInt + 0.5);
   bool humOk  = (humInt < humMax - 10.0);
@@ -347,21 +349,35 @@ void gererFenetre() {
 
   // Conseil affiché dans l'application (calculé dans les deux modes)
   String nouveauConseil;
-  if (intrusionEnCours)             nouveauConseil = "Intrusion détectée : fenêtre fermée et verrouillée";
-  else if (!meteoOk)                nouveauConseil = "Gardez la fenêtre fermée : humidité extérieure élevée, pluie probable";
-  else if (tropChaud)               nouveauConseil = "Ouvrez la fenêtre : il fait " + String(tempInt - tempExt, 1) + " °C de moins dehors";
-  else if (tropHumide)              nouveauConseil = "Ouvrez la fenêtre : l'air intérieur est trop humide";
-  else if (tempExt > tempInt + 0.5) nouveauConseil = "Gardez la fenêtre fermée : il fait plus chaud dehors";
-  else                              nouveauConseil = "Rien à faire pour le moment";
+  if (intrusionEnCours || intrusionMemorisee) {
+    nouveauConseil = "Intrusion détectée : fenêtre fermée et verrouillée";
+  } else if (!meteoOk) {
+    nouveauConseil = "Gardez la fenêtre fermée : humidité extérieure élevée, pluie probable";
+  } else if (tropChaud) {
+    nouveauConseil = "Ouvrez la fenêtre : il fait " + String(tempInt - tempExt, 1) + " °C de moins dehors";
+  } else if (tropHumide) {
+    nouveauConseil = "Ouvrez la fenêtre : l'air intérieur est trop humide";
+  } else if (tempExt > tempInt + 0.5) {
+    nouveauConseil = "Gardez la fenêtre fermée : il fait plus chaud dehors";
+  } else {
+    nouveauConseil = "Rien à faire pour le moment";
+  }
+
   if (nouveauConseil != conseil) {
     conseil = nouveauConseil;
     etatModifie = true;
   }
 
   // Actions automatiques : seulement en mode auto, hors intrusion, et pas juste après une action manuelle
-  if (mode != "auto" || intrusionEnCours) return;
-  if (actionManuelleFaite && millis() - derniereActionManuelle < SUSPENSION_MANUELLE) return;
-  if (millis() - dernierMouvement < DELAI_MIN) return;
+  if (mode != "auto" || intrusionEnCours || intrusionMemorisee) {
+    return;
+  }
+  if (actionManuelleFaite && (millis() - derniereActionManuelle < SUSPENSION_MANUELLE)) {
+    return;
+  }
+  if (millis() - dernierMouvement < DELAI_MIN) {
+    return;
+  }
 
   if (!fenetreOuverte && fautOuvrir) {
     ouvrirFenetre();
@@ -371,6 +387,7 @@ void gererFenetre() {
     ajouterEvenement("auto", "Fermeture automatique");
   }
 }
+
 
 void marquerActionManuelle() {
   derniereActionManuelle = millis();
@@ -405,6 +422,7 @@ void calculerAlarme() {
     if (active) {
       Serial.println("Alarme activée");
     } else {
+      intrusionMemorisee = false;
       Serial.println("Alarme désactivée");
     }
   }
@@ -412,6 +430,7 @@ void calculerAlarme() {
 
 void declencherIntrusion() {
   intrusionEnCours = true;
+  intrusionMemorisee = true;
   Serial.println("[ALARME] Intrusion : fermeture et verrouillage");
   fermerFenetre();
   etatModifie = true;
@@ -433,6 +452,7 @@ void declencherIntrusion() {
 
 // ======================= FENÊTRE =======================
 void ouvrirFenetre() {
+  intrusionMemorisee = false;
   Serial.println("Déverrouillage puis ouverture...");
   servoLock.write(VERROU_LIBRE);
   verrouille = false;
@@ -605,14 +625,28 @@ void executerCommande(String action) {
     ajouterEvenement("refus", "Commande refusée : intrusion en cours");
     return;
   }
-  if (action == "ouvrir")             ouvrirFenetre();
-  else if (action == "fermer")        fermerFenetre();
-  else if (action == "verrouiller")   verrouiller();
-  else if (action == "deverrouiller") deverrouiller();
-  else return;   // commande inconnue
+
+  if (action == "ouvrir") {
+    ouvrirFenetre();
+  } else if (action == "fermer") {
+    fermerFenetre();
+  } else if (action == "verrouiller") {
+    if (fenetreOuverte || !contactFerme) {
+      Serial.println("Verrouillage refusé : la fenêtre est ouverte");
+      ajouterEvenement("refus", "Verrouillage refusé : fermez d'abord la fenêtre");
+      return;
+    }
+    verrouiller();
+  } else if (action == "deverrouiller") {
+    deverrouiller();
+  } else {
+    return;   // commande inconnue
+  }
+
   marquerActionManuelle();
   ajouterEvenement("commande", "Commande depuis l'application : " + action);
 }
+
 
 // Lit les seuils et la programmation de l'alarme choisis dans l'application
 void lireReglages() {
