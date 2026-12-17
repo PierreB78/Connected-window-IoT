@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BreatheHome</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%231f6fb2'/><path d='M14 32 L32 16 L50 32' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/><path d='M19 29 V48 H45 V29' fill='none' stroke='white' stroke-width='4' stroke-linejoin='round'/><path d='M24 36 q4 -3 8 0 t8 0 M24 42 q4 -3 8 0 t8 0' fill='none' stroke='%239fd3ff' stroke-width='3' stroke-linecap='round'/></svg>">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: #f2f5f8;
+    color: #1d2731;
+  }
+  [hidden] { display: none !important; }
+  h1, h2, h3 { margin: 0 0 10px; }
+  h2 { font-size: 1.3rem; margin-bottom: 16px; }
+  h3 { font-size: 1rem; color: #4a5865; }
+  p { margin: 6px 0; }
+  .gris { color: #5f6c78; }
+  .note { color: #5f6c78; font-size: 0.85rem; }
+  .erreur { color: #c0392b; font-size: 0.9rem; min-height: 1.2em; }
+  .grande-valeur { font-size: 1.9rem; font-weight: bold; margin: 4px 0; }
+  .moyenne-valeur { font-size: 1.2rem; font-weight: bold; }
+
+  /* Boutons */
+  .btn {
+    padding: 9px 14px;
+    border: 1px solid #c8d2db;
+    border-radius: 6px;
+    background: white;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+  .btn:hover { border-color: #1f6fb2; }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .btn-bleu { background: #1f6fb2; border-color: #1f6fb2; color: white; }
+  .petit { padding: 5px 10px; font-size: 0.85rem; }
+  .large { width: 100%; }
+
+  /* Connexion */
+  #ecran-connexion { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .boite-connexion { background: white; padding: 30px; border-radius: 10px; width: 100%; max-width: 360px; border: 1px solid #dde3e9; }
+  .boite-connexion h1 { color: #1f6fb2; }
+
+  /* Champs */
+  label { display: block; font-size: 0.9rem; margin: 12px 0 4px; }
+  input[type=email], input[type=password], input[type=number], input[type=time], input[type=date] {
+    width: 100%;
+    padding: 9px;
+    border: 1px solid #c8d2db;
+    border-radius: 6px;
+    font-size: 1rem;
+  }
+  input:disabled { background: #eef1f4; color: #9aa5af; }
+  label.case { display: flex; align-items: center; gap: 8px; font-weight: bold; margin-top: 18px; }
+  .deux-champs { display: flex; gap: 12px; }
+  .deux-champs > div { flex: 1; }
+  .boutons-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+  /* En-tête et navigation */
+  header { background: white; border-bottom: 1px solid #dde3e9; position: sticky; top: 0; z-index: 5; }
+  .haut { max-width: 1000px; margin: auto; padding: 10px 16px; display: flex; align-items: center; gap: 12px; }
+  .logo { font-weight: bold; font-size: 1.2rem; color: #1f6fb2; flex: 1; display: flex; align-items: center; gap: 8px; }
+  .logo-image { width: 30px; height: 30px; }
+  .boite-connexion .logo-image { width: 56px; height: 56px; margin-bottom: 8px; }
+  .icone { width: 18px; height: 18px; vertical-align: -3px; margin-right: 5px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .icone.petite { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
+  .pastille { font-size: 0.8rem; padding: 4px 10px; border-radius: 20px; background: #eef1f4; }
+  .pastille::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 6px; }
+  .pastille.ok { background: #dff3e8; color: #1e7d4f; }
+  .pastille.ko { background: #fbe3e1; color: #c0392b; }
+  nav { max-width: 1000px; margin: auto; padding: 0 10px; display: flex; overflow-x: auto; }
+  nav button { border: none; background: none; padding: 10px 12px; font-size: 0.95rem; color: #5f6c78; cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; }
+  nav button.actif { color: #1f6fb2; border-bottom-color: #1f6fb2; font-weight: bold; }
+  main { max-width: 1000px; margin: auto; padding: 16px; }
+
+  /* Cartes et grilles */
+  .carte { background: white; border: 1px solid #dde3e9; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .grille-2, .grille-3, .grille-4 { display: grid; gap: 16px; }
+  .grille-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .grille-3 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .grille-4 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .grille-2 > .carte, .grille-3 > .carte, .grille-4 > .carte { margin-bottom: 0; }
+  .grille-2, .grille-3, .grille-4 { margin-bottom: 16px; }
+
+  /* Conseil */
+  .conseil { border-radius: 10px; padding: 16px; margin-bottom: 16px; border-left: 6px solid; background: white; }
+  .conseil p { font-size: 1.15rem; font-weight: bold; }
+  .petit-titre { font-size: 0.8rem; color: #5f6c78; text-transform: uppercase; }
+  .conseil.calme { border-color: #27ae60; }
+  .conseil.ouvrir { border-color: #2f7fd8; }
+  .conseil.fermer { border-color: #e67e22; }
+  .conseil.danger { border-color: #c0392b; background: #fdf0ef; }
+
+  /* Alerte d'intrusion */
+  .bandeau-rouge { background: #c0392b; color: white; padding: 12px 16px; border-radius: 10px; margin-bottom: 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: bold; }
+
+  /* Fenêtre et commandes */
+  .fenetre { display: flex; align-items: center; gap: 18px; margin-bottom: 14px; }
+  .choix-mode, .choix-periode { display: flex; gap: 6px; margin-bottom: 14px; }
+  .choix-mode button, .choix-periode button { flex: 1; padding: 8px; border: 1px solid #c8d2db; background: white; border-radius: 6px; cursor: pointer; }
+  .choix-mode button.actif, .choix-periode button.actif { background: #1f6fb2; color: white; border-color: #1f6fb2; }
+  .commandes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #retour-commande.ok { color: #1e7d4f; }
+  #retour-commande.ko { color: #c0392b; }
+  .badge { background: #fdebd3; color: #a35a00; padding: 2px 8px; border-radius: 10px; font-size: 0.8rem; }
+
+  /* Journal et historique */
+  .journal { list-style: none; padding: 0; margin: 0 0 10px; }
+  .journal li { padding: 8px 0; border-bottom: 1px solid #eef1f4; font-size: 0.9rem; }
+  .journal li:last-child { border-bottom: none; }
+  .journal .heure { display: block; font-size: 0.78rem; color: #5f6c78; }
+  .journal .alerte { color: #c0392b; font-weight: bold; }
+  .barre { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .barre .choix-periode { margin-bottom: 0; }
+  .graphique { position: relative; height: 250px; }
+
+  /* Aide */
+  .aide details { border-bottom: 1px solid #eef1f4; padding: 10px 0; }
+  .aide summary { font-weight: bold; cursor: pointer; }
+
+  /* Message temporaire */
+  .message { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1d2731; color: white;
+    padding: 10px 18px; border-radius: 8px; font-size: 0.9rem; opacity: 0; transition: opacity 0.3s; pointer-events: none; max-width: 90%; }
+  .message.visible { opacity: 1; }
+
+  /* Téléphone */
+  @media (max-width: 600px) {
+    nav button { padding: 10px 7px; font-size: 0.85rem; }
+    .choix-periode button { white-space: nowrap; }
+    .grande-valeur { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Écran de connexion -->
+<div id="ecran-connexion">
+  <form id="form-connexion" class="boite-connexion" novalidate>
+    <svg class="logo-image" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1f6fb2"/><path d="M14 32 L32 16 L50 32" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 29 V48 H45 V29" fill="none" stroke="white" stroke-width="4" stroke-linejoin="round"/><path d="M24 36 q4 -3 8 0 t8 0 M24 42 q4 -3 8 0 t8 0" fill="none" stroke="#9fd3ff" stroke-width="3" stroke-linecap="round"/></svg>
+    <h1>BreatheHome</h1>
+    <p class="gris">Aérez au bon moment, gardez la fraîcheur.</p>
+    <label for="email">Adresse e-mail</label>
+    <input type="email" id="email" autocomplete="username">
+    <label for="motdepasse">Mot de passe</label>
+    <input type="password" id="motdepasse" autocomplete="current-password">
+    <p id="erreur-connexion" class="erreur"></p>
+    <button type="submit" id="btn-connexion" class="btn btn-bleu large">Se connecter</button>
+  </form>
+</div>
+
+<!-- Application -->
+<div id="ecran-app" hidden>
+  <header>
+    <div class="haut">
+      <span class="logo"><svg class="logo-image" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1f6fb2"/><path d="M14 32 L32 16 L50 32" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 29 V48 H45 V29" fill="none" stroke="white" stroke-width="4" stroke-linejoin="round"/><path d="M24 36 q4 -3 8 0 t8 0 M24 42 q4 -3 8 0 t8 0" fill="none" stroke="#9fd3ff" stroke-width="3" stroke-linecap="round"/></svg>BreatheHome</span>
+      <span id="etat-boitier" class="pastille">Boîtier : en attente…</span>
+      <button id="btn-deconnexion" class="btn petit">Se déconnecter</button>
+    </div>
+    <nav>
+      <button data-page="accueil" class="actif">Tableau de bord</button>
+      <button data-page="historique">Historique</button>
+      <button data-page="alarme">Alarme</button>
+      <button data-page="reglages">Réglages</button>
+      <button data-page="aide">Aide</button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="bandeau-intrusion" class="bandeau-rouge" role="alert" hidden>
+      <span>Intrusion détectée dans le jardin : la fenêtre a été fermée et verrouillée.</span>
+      <button id="btn-masquer" class="btn petit">Masquer</button>
+    </div>
+
+    <!-- Tableau de bord -->
+    <section id="page-accueil">
+      <div id="conseil" class="conseil calme">
+        <span class="petit-titre">Conseil du moment</span>
+        <p id="conseil-texte">En attente des premières mesures…</p>
+      </div>
+
+      <div class="grille-3">
+        <div class="carte">
+          <h3>Intérieur</h3>
+          <p class="grande-valeur"><span id="temp-int">–</span> °C</p>
+          <p class="gris">Humidité : <span id="hum-int">–</span> %</p>
+        </div>
+        <div class="carte">
+          <h3>Extérieur</h3>
+          <p class="grande-valeur"><span id="temp-ext">–</span> °C</p>
+          <p class="gris">Humidité : <span id="hum-ext">–</span> % <span id="badge-pluie" class="badge" hidden><svg class="icone petite" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 16a4.5 4.5 0 1 1 1.2-8.8A6 6 0 0 1 19 9.5a3.5 3.5 0 0 1-1 6.5H7z"/><path d="M8 19v2M12 19v2M16 19v2"/></svg>Pluie probable</span></p>
+        </div>
+        <div class="carte">
+          <h3>Écart intérieur − extérieur</h3>
+          <p class="grande-valeur"><span id="ecart">–</span> °C</p>
+          <p id="aide-ecart" class="note"></p>
+        </div>
+      </div>
+
+      <div class="grille-2">
+        <div class="carte">
+          <h3>Fenêtre</h3>
+          <div class="fenetre">
+            <svg viewBox="0 0 120 120" width="100" height="100" aria-hidden="true">
+              <rect x="14" y="10" width="92" height="100" fill="none" stroke="#5f6c78" stroke-width="3"/>
+              <polygon id="vitre" points="18,14 102,14 102,106 18,106" fill="#d6e8f7" stroke="#2f7fd8" stroke-width="2"/>
+            </svg>
+            <div>
+              <p id="etat-fenetre" class="grande-valeur">–</p>
+              <p class="gris"><span id="icone-verrou"></span><span id="etat-verrou">Verrou : –</span></p>
+              <p id="etat-mode" class="gris">Mode : –</p>
+            </div>
+          </div>
+
+          <h3>Mode de fonctionnement</h3>
+          <div class="choix-mode">
+            <button data-mode="auto">Automatique</button>
+            <button data-mode="manuel">Manuel</button>
+          </div>
+
+          <h3>Commandes</h3>
+          <div class="commandes">
+            <button class="btn" data-action="ouvrir">Ouvrir</button>
+            <button class="btn" data-action="fermer">Fermer</button>
+            <button class="btn" data-action="verrouiller">Verrouiller</button>
+            <button class="btn" data-action="deverrouiller">Déverrouiller</button>
+          </div>
+          <p id="retour-commande" class="note">Après une commande manuelle, le mode automatique attend un moment avant d'agir à nouveau.</p>
+        </div>
+
+        <div>
+          <div class="carte">
+            <h3><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>Alarme</h3>
+            <p id="etat-alarme" class="grande-valeur">–</p>
+            <p id="resume-alarme" class="note"></p>
+            <button class="btn petit" data-aller="alarme">Programmer l'alarme</button>
+          </div>
+          <div class="carte">
+            <h3>Derniers événements</h3>
+            <ul id="journal-court" class="journal"></ul>
+            <button class="btn petit" data-aller="historique">Voir tout l'historique</button>
+          </div>
+        </div>
+      </div>
+
+      <p id="derniere-mesure" class="note">Dernière mesure : –</p>
+    </section>
+
+    <!-- Historique -->
+    <section id="page-historique" hidden>
+      <h2>Historique des mesures</h2>
+      <div class="barre">
+        <div class="choix-periode">
+          <button data-periode="360">6 heures</button>
+          <button data-periode="1440" class="actif">24 heures</button>
+          <button data-periode="10080">7 jours</button>
+        </div>
+        <button id="btn-csv" class="btn">Exporter en CSV</button>
+      </div>
+
+      <div class="grille-4">
+        <div class="carte"><span class="gris">Intérieur min / max</span><p id="res-int" class="moyenne-valeur">–</p></div>
+        <div class="carte"><span class="gris">Extérieur min / max</span><p id="res-ext" class="moyenne-valeur">–</p></div>
+        <div class="carte"><span class="gris">Écart moyen</span><p id="res-ecart" class="moyenne-valeur">–</p></div>
+        <div class="carte"><span class="gris">Nombre de mesures</span><p id="res-nb" class="moyenne-valeur">–</p></div>
+      </div>
+
+      <div class="carte"><h3>Températures (°C)</h3><div class="graphique"><canvas id="graph-temp"></canvas></div></div>
+      <div class="carte"><h3>Humidité (%)</h3><div class="graphique"><canvas id="graph-hum"></canvas></div></div>
+      <div class="carte"><h3>Journal des événements</h3><ul id="journal-complet" class="journal"></ul></div>
+    </section>
+
+    <!-- Alarme -->
+    <section id="page-alarme" hidden>
+      <h2><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg>Alarme anti-intrusion</h2>
+      <div class="grille-2">
+        <form id="form-alarme" class="carte" novalidate>
+          <h3>Programmation</h3>
+          <label class="case"><input type="checkbox" id="al-manuelle"> Activer l'alarme maintenant</label>
+          <p class="note">Elle reste active jusqu'à ce que vous la désactiviez.</p>
+
+          <label class="case"><input type="checkbox" id="al-plage"> Tous les jours, sur une plage horaire</label>
+          <div class="deux-champs">
+            <div><label for="al-debut">De</label><input type="time" id="al-debut"></div>
+            <div><label for="al-fin">À</label><input type="time" id="al-fin"></div>
+          </div>
+
+          <label class="case"><input type="checkbox" id="al-vacances"> Pendant une absence (vacances…)</label>
+          <div class="deux-champs">
+            <div><label for="al-du">Du</label><input type="date" id="al-du"></div>
+            <div><label for="al-au">Au (inclus)</label><input type="date" id="al-au"></div>
+          </div>
+
+          <p id="erreur-alarme" class="erreur"></p>
+          <div class="boutons-form">
+            <button type="button" id="annuler-alarme" class="btn" disabled>Annuler les modifications</button>
+            <button type="submit" class="btn btn-bleu">Enregistrer</button>
+          </div>
+        </form>
+
+        <div>
+          <div class="carte">
+            <h3>État actuel</h3>
+            <p id="etat-alarme-2" class="grande-valeur">–</p>
+            <p class="note">Si un mouvement est détecté pendant que l'alarme est active, la fenêtre est fermée et verrouillée, le boîtier sonne et une alerte s'affiche dans l'application.</p>
+          </div>
+          <div class="carte">
+            <h3>Notifications sur cet appareil</h3>
+            <p id="texte-notif" class="note">Recevez une notification en cas d'intrusion, tant que cette page reste ouverte.</p>
+            <button id="btn-notif" class="btn">Activer les notifications</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Réglages -->
+    <section id="page-reglages" hidden>
+      <h2>Réglages</h2>
+      <div class="grille-2">
+        <form id="form-reglages" class="carte" novalidate>
+          <h3>Seuils de décision</h3>
+          <label for="r-temp">Température intérieure visée (°C)</label>
+          <input type="number" id="r-temp" step="0.5" min="10" max="35">
+          <p class="note">Au-dessus, le système conseille d'ouvrir si l'extérieur est plus frais.</p>
+
+          <label for="r-ecart">Écart minimal pour ouvrir (°C)</label>
+          <input type="number" id="r-ecart" step="0.5" min="0.5" max="10">
+          <p class="note">L'air extérieur doit être plus frais d'au moins cet écart.</p>
+
+          <label for="r-hum">Humidité intérieure maximale (%)</label>
+          <input type="number" id="r-hum" step="1" min="30" max="95">
+          <p class="note">Au-dessus, le système conseille d'aérer pour évacuer l'humidité.</p>
+
+          <label class="case"><input type="checkbox" id="r-meteo"> Utiliser les prévisions météo en ligne</label>
+
+          <p id="erreur-reglages" class="erreur"></p>
+          <div class="boutons-form">
+            <button type="button" id="btn-defaut" class="btn">Valeurs par défaut</button>
+            <button type="button" id="annuler-reglages" class="btn" disabled>Annuler les modifications</button>
+            <button type="submit" class="btn btn-bleu">Enregistrer</button>
+          </div>
+        </form>
+
+        <div class="carte">
+          <h3>Compte</h3>
+          <p>Connecté en tant que <strong id="compte-email">–</strong></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Aide -->
+    <section id="page-aide" hidden>
+      <h2>Aide</h2>
+      <div class="carte aide">
+        <details open>
+          <summary>Comment le système décide-t-il ?</summary>
+          <p>Le boîtier compare toutes les 2 secondes la température intérieure et la température extérieure. Il conseille d'ouvrir quand il fait trop chaud ou trop humide à l'intérieur et que l'air extérieur est plus frais, et de fermer dès que l'écart disparaît ou qu'il risque de pleuvoir.</p>
+        </details>
+        <details>
+          <summary>Que signifient les couleurs du conseil ?</summary>
+          <p><strong>Bleu</strong> : c'est le moment d'ouvrir. <strong>Orange</strong> : gardez la fenêtre fermée. <strong>Vert</strong> : rien à faire. <strong>Rouge</strong> : une intrusion a été détectée.</p>
+        </details>
+        <details>
+          <summary>Quelle différence entre le mode automatique et le mode manuel ?</summary>
+          <p>En mode manuel, le système vous conseille mais ne bouge pas la fenêtre. En mode automatique, il l'ouvre, la ferme et la verrouille lui-même. Après une commande manuelle (bouton du boîtier ou application), il attend un moment avant d'agir à nouveau, pour respecter votre choix.</p>
+        </details>
+        <details>
+          <summary>Ma commande n'a pas été exécutée, que faire ?</summary>
+          <p>Si le boîtier ne répond pas dans les 10 secondes, la commande est annulée. Vérifiez que le boîtier est allumé et que la pastille en haut de la page indique « connecté », puis réessayez. Une commande peut aussi être refusée, par exemple un verrouillage alors que la fenêtre est ouverte : la raison s'affiche alors sous les boutons.</p>
+        </details>
+        <details>
+          <summary>Le boîtier est indiqué « hors ligne »</summary>
+          <p>Aucune mesure n'est arrivée depuis plus d'une minute. Le boîtier continue de fonctionner seul, mais l'application ne peut plus le commander. Vérifiez son alimentation et la connexion WiFi.</p>
+        </details>
+        <details>
+          <summary>Raccourcis clavier (sur ordinateur)</summary>
+          <p><strong>1</strong> à <strong>5</strong> : changer de page. Sur le tableau de bord : <strong>O</strong> ouvrir, <strong>F</strong> fermer, <strong>V</strong> verrouiller, <strong>D</strong> déverrouiller.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="message" class="message"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, ref, onValue, set, update, query, limitToLast } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+// Configuration du projet Firebase
+const firebaseConfig = {
+  apiKey: "AIzaSyD-jQGAkA1btbMoIj99phFlAzkvHozT0KI",
+  authDomain: "projet-oc01-aeration.firebaseapp.com",
+  databaseURL: "https://projet-oc01-aeration-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "projet-oc01-aeration",
+  storageBucket: "projet-oc01-aeration.firebasestorage.app",
+  messagingSenderId: "277844893819",
+  appId: "1:277844893819:web:721d43000da52480e082de"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+
+const DEFAUTS = { temp_visee: 22, ecart_min: 1, hum_max: 70, meteo_active: false };
+const DELAI_HORS_LIGNE = 60;     // secondes sans mesure avant d'afficher "hors ligne"
+const DELAI_REPONSE = 10000;     // temps laissé au boîtier pour exécuter une commande (ms)
+
+// Icônes du cadenas (fermé / ouvert)
+const CADENAS_FERME = '<svg class="icone" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const CADENAS_OUVERT = '<svg class="icone" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></svg>';
+
+let etat = {};
+let reglages = {};
+let derniereMesure = 0;
+let historique = [];
+let periode = 1440;              // nombre de points affichés (1 point par minute)
+let ecoutes = [];
+let ecouteHistorique = null;
+let alarmeModifiee = false;
+let reglagesModifies = false;
+let intrusionAvant = false;
+let intrusionMasquee = false;
+let evenementsVus = null;
+let commande = null;             // commande en attente de réponse du boîtier
+let graphTemp = null;
+let graphHum = null;
+
+function el(id) {
+  return document.getElementById(id);
+}
+
+function afficherMessage(texte) {
+  el("message").textContent = texte;
+  el("message").classList.add("visible");
+  setTimeout(function () { el("message").classList.remove("visible"); }, 3500);
+}
+
+function arrondi(valeur, decimales) {
+  if (valeur === undefined || valeur === null || isNaN(valeur)) return "–";
+  return Number(valeur).toFixed(decimales);
+}
+
+function dateHeure(secondes) {
+  return new Date(secondes * 1000).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+
+// ---------- Connexion ----------
+
+el("form-connexion").addEventListener("submit", async function (e) {
+  e.preventDefault();
+  const email = el("email").value.trim();
+  const mdp = el("motdepasse").value;
+  if (email === "" || mdp === "") {
+    el("erreur-connexion").textContent = "Saisissez votre adresse e-mail et votre mot de passe.";
+    return;
+  }
+  el("btn-connexion").disabled = true;
+  try {
+    await signInWithEmailAndPassword(auth, email, mdp);
+  } catch (err) {
+    el("erreur-connexion").textContent = messageErreurConnexion(err.code);
+  }
+  el("btn-connexion").disabled = false;
+});
+
+function messageErreurConnexion(code) {
+  if (code === "auth/invalid-email") return "L'adresse e-mail n'est pas valide : vérifiez qu'elle est bien écrite.";
+  if (code === "auth/network-request-failed") return "Pas de connexion Internet : vérifiez votre réseau, puis réessayez.";
+  if (code === "auth/too-many-requests") return "Trop de tentatives : patientez quelques minutes avant de réessayer.";
+  return "E-mail ou mot de passe incorrect : vérifiez vos identifiants, puis réessayez.";
+}
+
+el("email").addEventListener("input", function () { el("erreur-connexion").textContent = ""; });
+el("motdepasse").addEventListener("input", function () { el("erreur-connexion").textContent = ""; });
+el("btn-deconnexion").addEventListener("click", function () { signOut(auth); });
+
+onAuthStateChanged(auth, function (utilisateur) {
+  if (utilisateur) {
+    el("ecran-connexion").hidden = true;
+    el("ecran-app").hidden = false;
+    el("compte-email").textContent = utilisateur.email;
+    demarrerEcoutes();
+  } else {
+    for (const arreter of ecoutes) arreter();
+    ecoutes = [];
+    if (ecouteHistorique) ecouteHistorique();
+    ecouteHistorique = null;
+    evenementsVus = null;
+    el("ecran-app").hidden = true;
+    el("ecran-connexion").hidden = false;
+  }
+});
+
+
+// ---------- Navigation ----------
+
+const PAGES = ["accueil", "historique", "alarme", "reglages", "aide"];
+
+function allerA(page) {
+  for (const p of PAGES) el("page-" + p).hidden = (p !== page);
+  document.querySelectorAll("nav button").forEach(function (b) {
+    b.classList.toggle("actif", b.dataset.page === page);
+  });
+  window.scrollTo(0, 0);
+  if (page === "historique") dessinerGraphiques();
+}
+
+document.querySelectorAll("nav button").forEach(function (b) {
+  b.addEventListener("click", function () { allerA(b.dataset.page); });
+});
+document.querySelectorAll("[data-aller]").forEach(function (b) {
+  b.addEventListener("click", function () { allerA(b.dataset.aller); });
+});
+
+// Raccourcis clavier pour les utilisateurs habitués
+document.addEventListener("keydown", function (e) {
+  if (el("ecran-app").hidden || e.ctrlKey || e.altKey || e.metaKey) return;
+  const balise = e.target.tagName;
+  if (balise === "INPUT" || balise === "SELECT" || balise === "TEXTAREA") return;
+
+  if (e.key >= "1" && e.key <= "5") {
+    allerA(PAGES[Number(e.key) - 1]);
+    return;
+  }
+  const touches = { o: "ouvrir", f: "fermer", v: "verrouiller", d: "deverrouiller" };
+  const action = touches[e.key.toLowerCase()];
+  if (action && !el("page-accueil").hidden) {
+    document.querySelector('[data-action="' + action + '"]').click();
+  }
+});
+
+
+// ---------- Lecture des données en temps réel ----------
+
+function demarrerEcoutes() {
+  ecoutes.push(onValue(ref(db, "mesures"), function (snap) {
+    afficherMesures(snap.val() || {});
+  }));
+  ecoutes.push(onValue(ref(db, "etat"), function (snap) {
+    etat = snap.val() || {};
+    afficherEtat();
+  }));
+  ecoutes.push(onValue(ref(db, "reglages"), function (snap) {
+    reglages = snap.val() || {};
+    remplirFormulaires();
+    afficherResumeAlarme();
+    el("aide-ecart").textContent = "Ouverture conseillée à partir de " + arrondi(reglages.ecart_min ?? DEFAUTS.ecart_min, 1) + " °C de fraîcheur dehors.";
+  }));
+  ecoutes.push(onValue(ref(db, "commandes/action"), function (snap) {
+    if (snap.val() === "aucune") commandeTerminee();
+  }));
+  ecoutes.push(onValue(query(ref(db, "evenements"), limitToLast(40)), recevoirEvenements));
+  ecouterHistorique();
+}
+
+function afficherMesures(m) {
+  el("temp-int").textContent = arrondi(m.temp_int, 1);
+  el("temp-ext").textContent = arrondi(m.temp_ext, 1);
+  el("hum-int").textContent = arrondi(m.hum_int, 0);
+  el("hum-ext").textContent = arrondi(m.hum_ext, 0);
+  el("ecart").textContent = (m.ecart > 0 ? "+" : "") + arrondi(m.ecart, 1);
+  el("badge-pluie").hidden = !m.pluie;
+
+  derniereMesure = Number(m.horodatage) || 0;
+  if (derniereMesure > 1700000000) {
+    el("derniere-mesure").textContent = "Dernière mesure : " + new Date(derniereMesure * 1000).toLocaleString("fr-FR");
+  }
+  afficherEtatBoitier();
+}
+
+function boitierHorsLigne() {
+  if (derniereMesure < 1700000000) return false;    // pas encore de mesure : on ne sait pas
+  return Date.now() / 1000 - derniereMesure > DELAI_HORS_LIGNE;
+}
+
+function afficherEtatBoitier() {
+  if (derniereMesure < 1700000000) return;
+  if (boitierHorsLigne()) {
+    el("etat-boitier").textContent = "Boîtier hors ligne";
+    el("etat-boitier").className = "pastille ko";
+  } else {
+    el("etat-boitier").textContent = "Boîtier connecté";
+    el("etat-boitier").className = "pastille ok";
+  }
+}
+setInterval(afficherEtatBoitier, 5000);
+
+function afficherEtat() {
+  // Conseil, avec une couleur selon la situation
+  const texte = etat.conseil || "Rien à faire pour le moment";
+  el("conseil-texte").textContent = texte;
+  let type = "calme";
+  if (etat.intrusion || texte.startsWith("Intrusion")) type = "danger";
+  else if (texte.startsWith("Ouvrez")) type = "ouvrir";
+  else if (texte.includes("ferm")) type = "fermer";
+  el("conseil").className = "conseil " + type;
+
+  // Fenêtre (le dessin s'ouvre ou se ferme)
+  el("etat-fenetre").textContent = etat.fenetre_ouverte ? "Ouverte" : "Fermée";
+  el("vitre").setAttribute("points", etat.fenetre_ouverte ? "18,14 70,28 70,120 18,106" : "18,14 102,14 102,106 18,106");
+  el("etat-verrou").textContent = "Verrou : " + (etat.verrou ? "verrouillée" : "déverrouillée");
+  el("icone-verrou").innerHTML = etat.verrou ? CADENAS_FERME : CADENAS_OUVERT;
+
+  const mode = etat.mode || "auto";
+  el("etat-mode").textContent = "Mode : " + (mode === "manuel" ? "manuel" : "automatique");
+  document.querySelectorAll("[data-mode]").forEach(function (b) {
+    b.classList.toggle("actif", b.dataset.mode === mode);
+  });
+
+  // Alarme
+  const texteAlarme = etat.alarme_active ? "Activée" : "Désactivée";
+  el("etat-alarme").textContent = texteAlarme;
+  el("etat-alarme-2").textContent = texteAlarme;
+
+  // Intrusion : bandeau, titre de l'onglet et notification
+  if (etat.intrusion && !intrusionAvant) {
+    intrusionMasquee = false;
+    notifierIntrusion();
+  }
+  intrusionAvant = !!etat.intrusion;
+  el("bandeau-intrusion").hidden = !etat.intrusion || intrusionMasquee;
+  document.title = etat.intrusion ? "Intrusion ! – BreatheHome" : "BreatheHome";
+}
+
+el("btn-masquer").addEventListener("click", function () {
+  intrusionMasquee = true;
+  el("bandeau-intrusion").hidden = true;
+});
+
+
+// ---------- Journal des événements ----------
+
+function recevoirEvenements(snap) {
+  const liste = [];
+  const cles = [];
+  snap.forEach(function (enfant) {
+    liste.push(enfant.val());
+    cles.push(enfant.key);
+  });
+
+  // Si le boîtier refuse une commande, il l'écrit dans le journal
+  if (evenementsVus !== null && commande !== null) {
+    for (let i = 0; i < cles.length; i++) {
+      if (!evenementsVus.includes(cles[i]) && liste[i].type === "refus") {
+        commande.refus = liste[i].message;
+      }
+    }
+  }
+  evenementsVus = cles;
+
+  liste.reverse();
+  afficherJournal(el("journal-court"), liste.slice(0, 5));
+  afficherJournal(el("journal-complet"), liste);
+}
+
+function afficherJournal(ul, evenements) {
+  ul.innerHTML = "";
+  if (evenements.length === 0) {
+    ul.innerHTML = '<li class="gris">Aucun événement pour le moment.</li>';
+    return;
+  }
+  for (const ev of evenements) {
+    const li = document.createElement("li");
+    const heure = document.createElement("span");
+    heure.className = "heure";
+    heure.textContent = ev.horodatage > 1700000000 ? dateHeure(ev.horodatage) : "";
+    const texte = document.createElement("span");
+    texte.textContent = ev.message || ev.type;
+    if (ev.type === "intrusion" || ev.type === "refus" || ev.type === "bloquee") texte.className = "alerte";
+    li.appendChild(heure);
+    li.appendChild(texte);
+    ul.appendChild(li);
+  }
+}
+
+
+// ---------- Commandes ----------
+
+function afficherRetour(texte, classe) {
+  el("retour-commande").textContent = texte;
+  el("retour-commande").className = "note " + classe;
+}
+
+document.querySelectorAll("[data-action]").forEach(function (bouton) {
+  bouton.addEventListener("click", function () {
+    envoyerCommande(bouton.dataset.action, bouton.textContent);
+  });
+});
+
+async function envoyerCommande(action, nom) {
+  // Vérifications avant l'envoi, pour éviter les erreurs
+  if (commande !== null) {
+    afficherMessage("Une commande est déjà en cours, patientez quelques secondes.");
+    return;
+  }
+  if (boitierHorsLigne()) {
+    afficherRetour("Le boîtier est hors ligne : la commande n'a pas été envoyée. Vérifiez qu'il est allumé et connecté au WiFi.", "ko");
+    return;
+  }
+  if (action === "verrouiller" && etat.fenetre_ouverte) {
+    afficherRetour("La fenêtre est ouverte : fermez-la d'abord, puis verrouillez-la.", "ko");
+    return;
+  }
+
+  commande = { nom: nom, refus: null, repondu: false };
+  afficherRetour("Commande « " + nom + " » envoyée, en attente du boîtier…", "");
+  try {
+    await set(ref(db, "commandes/action"), action);
+  } catch (err) {
+    commande = null;
+    afficherRetour("La commande n'a pas pu être envoyée : vérifiez votre connexion Internet, puis réessayez.", "ko");
+    return;
+  }
+  commande.minuteur = setTimeout(pasDeReponse, DELAI_REPONSE);
+}
+
+// Le boîtier remet la commande à "aucune" quand il l'a traitée
+function commandeTerminee() {
+  if (commande === null || commande.repondu) return;
+  commande.repondu = true;
+  clearTimeout(commande.minuteur);
+  // petite attente pour laisser arriver un éventuel refus dans le journal
+  setTimeout(function () {
+    if (commande.refus) {
+      afficherRetour("Commande « " + commande.nom + " » refusée par le boîtier : " + commande.refus, "ko");
+    } else {
+      afficherRetour("Commande « " + commande.nom + " » exécutée par le boîtier.", "ok");
+    }
+    commande = null;
+  }, 800);
+}
+
+function pasDeReponse() {
+  if (commande === null || commande.repondu) return;
+  const nom = commande.nom;
+  commande = null;
+  // on annule la commande pour qu'elle ne s'exécute pas plus tard sans prévenir
+  set(ref(db, "commandes/action"), "aucune");
+  afficherRetour("Le boîtier n'a pas répondu : la commande « " + nom + " » a été annulée. Vérifiez qu'il est allumé et connecté, puis réessayez.", "ko");
+}
+
+document.querySelectorAll("[data-mode]").forEach(function (bouton) {
+  bouton.addEventListener("click", async function () {
+    try {
+      await set(ref(db, "etat/mode"), bouton.dataset.mode);
+      afficherMessage(bouton.dataset.mode === "auto" ? "Mode automatique activé." : "Mode manuel activé.");
+    } catch (err) {
+      afficherMessage("Le mode n'a pas pu être changé : vérifiez votre connexion Internet, puis réessayez.");
+    }
+  });
+});
+
+
+// ---------- Formulaires (alarme et réglages) ----------
+
+function remplirFormulaires() {
+  if (!alarmeModifiee) {
+    const plage = reglages.alarme_plage || {};
+    const vacances = reglages.vacances || {};
+    el("al-manuelle").checked = !!reglages.alarme_manuelle;
+    el("al-plage").checked = !!plage.active;
+    el("al-debut").value = plage.debut || "23:00";
+    el("al-fin").value = plage.fin || "07:00";
+    el("al-vacances").checked = !!vacances.active;
+    el("al-du").value = vacances.du || "";
+    el("al-au").value = vacances.au || "";
+    activerChampsAlarme();
+  }
+  if (!reglagesModifies) {
+    el("r-temp").value = reglages.temp_visee ?? DEFAUTS.temp_visee;
+    el("r-ecart").value = reglages.ecart_min ?? DEFAUTS.ecart_min;
+    el("r-hum").value = reglages.hum_max ?? DEFAUTS.hum_max;
+    el("r-meteo").checked = !!reglages.meteo_active;
+  }
+}
+
+// Les heures et les dates ne sont modifiables que si l'option est cochée
+function activerChampsAlarme() {
+  el("al-debut").disabled = !el("al-plage").checked;
+  el("al-fin").disabled = !el("al-plage").checked;
+  el("al-du").disabled = !el("al-vacances").checked;
+  el("al-au").disabled = !el("al-vacances").checked;
+}
+
+function afficherResumeAlarme() {
+  const parties = [];
+  if (reglages.alarme_manuelle) parties.push("activée manuellement");
+  if (reglages.alarme_plage && reglages.alarme_plage.active) {
+    parties.push("tous les jours de " + reglages.alarme_plage.debut + " à " + reglages.alarme_plage.fin);
+  }
+  if (reglages.vacances && reglages.vacances.active && reglages.vacances.du) {
+    parties.push("absence du " + formatDate(reglages.vacances.du) + " au " + formatDate(reglages.vacances.au));
+  }
+  el("resume-alarme").textContent = parties.length > 0 ? "Programmation : " + parties.join(", ") + "." : "Aucune programmation.";
+}
+
+function formatDate(texte) {
+  return new Date(texte + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+}
+
+el("form-alarme").addEventListener("input", function () {
+  alarmeModifiee = true;
+  el("annuler-alarme").disabled = false;
+  el("erreur-alarme").textContent = "";
+  activerChampsAlarme();
+});
+
+el("annuler-alarme").addEventListener("click", function () {
+  alarmeModifiee = false;
+  el("annuler-alarme").disabled = true;
+  el("erreur-alarme").textContent = "";
+  remplirFormulaires();
+});
+
+el("form-alarme").addEventListener("submit", async function (e) {
+  e.preventDefault();
+  const plage = el("al-plage").checked;
+  const vacances = el("al-vacances").checked;
+  const debut = el("al-debut").value;
+  const fin = el("al-fin").value;
+  const du = el("al-du").value;
+  const au = el("al-au").value;
+
+  if (plage && (debut === "" || fin === "")) return erreurAlarme("Indiquez l'heure de début et l'heure de fin de la plage horaire.");
+  if (plage && debut === fin) return erreurAlarme("L'heure de début et l'heure de fin doivent être différentes.");
+  if (vacances && (du === "" || au === "")) return erreurAlarme("Indiquez la date de début et la date de fin de l'absence.");
+  if (vacances && du > au) return erreurAlarme("La date de fin doit être après la date de début.");
+
+  try {
+    await update(ref(db, "reglages"), {
+      alarme_manuelle: el("al-manuelle").checked,
+      alarme_plage: { active: plage, debut: debut || "23:00", fin: fin || "07:00" },
+      vacances: { active: vacances, du: du, au: au }
+    });
+    alarmeModifiee = false;
+    el("annuler-alarme").disabled = true;
+    afficherMessage("Programmation de l'alarme enregistrée.");
+  } catch (err) {
+    erreurAlarme("L'enregistrement a échoué : vérifiez votre connexion Internet, puis réessayez.");
+  }
+});
+
+function erreurAlarme(texte) {
+  el("erreur-alarme").textContent = texte;
+}
+
+el("form-reglages").addEventListener("input", function () {
+  reglagesModifies = true;
+  el("annuler-reglages").disabled = false;
+  el("erreur-reglages").textContent = "";
+});
+
+el("annuler-reglages").addEventListener("click", function () {
+  reglagesModifies = false;
+  el("annuler-reglages").disabled = true;
+  el("erreur-reglages").textContent = "";
+  remplirFormulaires();
+});
+
+el("btn-defaut").addEventListener("click", function () {
+  el("r-temp").value = DEFAUTS.temp_visee;
+  el("r-ecart").value = DEFAUTS.ecart_min;
+  el("r-hum").value = DEFAUTS.hum_max;
+  el("r-meteo").checked = DEFAUTS.meteo_active;
+  reglagesModifies = true;
+  el("annuler-reglages").disabled = false;
+});
+
+el("form-reglages").addEventListener("submit", async function (e) {
+  e.preventDefault();
+  const temp = parseFloat(el("r-temp").value);
+  const ecart = parseFloat(el("r-ecart").value);
+  const hum = parseFloat(el("r-hum").value);
+
+  if (isNaN(temp) || temp < 10 || temp > 35) return erreurReglages("La température visée doit être comprise entre 10 et 35 °C.");
+  if (isNaN(ecart) || ecart < 0.5 || ecart > 10) return erreurReglages("L'écart minimal doit être compris entre 0,5 et 10 °C.");
+  if (isNaN(hum) || hum < 30 || hum > 95) return erreurReglages("L'humidité maximale doit être comprise entre 30 et 95 %.");
+
+  try {
+    await update(ref(db, "reglages"), { temp_visee: temp, ecart_min: ecart, hum_max: hum, meteo_active: el("r-meteo").checked });
+    reglagesModifies = false;
+    el("annuler-reglages").disabled = true;
+    afficherMessage("Réglages enregistrés : le boîtier les appliquera sous 15 secondes.");
+  } catch (err) {
+    erreurReglages("L'enregistrement a échoué : vérifiez votre connexion Internet, puis réessayez.");
+  }
+});
+
+function erreurReglages(texte) {
+  el("erreur-reglages").textContent = texte;
+}
+
+
+// ---------- Notifications du navigateur ----------
+
+function majBoutonNotif() {
+  if (!("Notification" in window)) {
+    el("btn-notif").hidden = true;
+    el("texte-notif").textContent = "Ce navigateur ne permet pas les notifications.";
+  } else if (Notification.permission === "granted") {
+    el("btn-notif").hidden = true;
+    el("texte-notif").textContent = "Notifications activées : vous serez prévenu en cas d'intrusion, tant que cette page reste ouverte.";
+  } else if (Notification.permission === "denied") {
+    el("btn-notif").hidden = true;
+    el("texte-notif").textContent = "Notifications bloquées : vous pouvez les autoriser dans les paramètres du navigateur pour ce site.";
+  }
+}
+
+el("btn-notif").addEventListener("click", async function () {
+  await Notification.requestPermission();
+  majBoutonNotif();
+});
+majBoutonNotif();
+
+function notifierIntrusion() {
+  afficherMessage("Intrusion détectée !");
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification("BreatheHome : intrusion détectée", {
+      body: "Un mouvement a été détecté dans le jardin. La fenêtre a été fermée et verrouillée."
+    });
+  }
+}
+
+
+// ---------- Historique ----------
+
+function ecouterHistorique() {
+  if (ecouteHistorique) ecouteHistorique();
+  ecouteHistorique = onValue(query(ref(db, "historique"), limitToLast(periode)), function (snap) {
+    const limite = Date.now() / 1000 - periode * 60;
+    historique = [];
+    snap.forEach(function (enfant) {
+      const point = enfant.val();
+      if (point && point.horodatage >= limite) historique.push(point);
+    });
+    afficherResume();
+    if (!el("page-historique").hidden) dessinerGraphiques();
+  });
+}
+
+document.querySelectorAll("[data-periode]").forEach(function (bouton) {
+  bouton.addEventListener("click", function () {
+    document.querySelectorAll("[data-periode]").forEach(function (b) { b.classList.remove("actif"); });
+    bouton.classList.add("actif");
+    periode = Number(bouton.dataset.periode);
+    ecouterHistorique();
+  });
+});
+
+function afficherResume() {
+  el("res-nb").textContent = historique.length;
+  if (historique.length === 0) {
+    el("res-int").textContent = "–";
+    el("res-ext").textContent = "–";
+    el("res-ecart").textContent = "–";
+    return;
+  }
+  let minInt = Infinity, maxInt = -Infinity, minExt = Infinity, maxExt = -Infinity, sommeEcart = 0;
+  for (const p of historique) {
+    minInt = Math.min(minInt, p.temp_int);
+    maxInt = Math.max(maxInt, p.temp_int);
+    minExt = Math.min(minExt, p.temp_ext);
+    maxExt = Math.max(maxExt, p.temp_ext);
+    sommeEcart += p.temp_int - p.temp_ext;
+  }
+  el("res-int").textContent = arrondi(minInt, 1) + " / " + arrondi(maxInt, 1) + " °C";
+  el("res-ext").textContent = arrondi(minExt, 1) + " / " + arrondi(maxExt, 1) + " °C";
+  el("res-ecart").textContent = arrondi(sommeEcart / historique.length, 1) + " °C";
+}
+
+function dessinerGraphiques() {
+  // au plus 600 points pour que les courbes restent lisibles
+  const pas = Math.max(1, Math.ceil(historique.length / 600));
+  const points = historique.filter(function (p, i) { return i % pas === 0; });
+  const etiquettes = points.map(function (p) {
+    const d = new Date(p.horodatage * 1000);
+    if (periode > 1440) return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  });
+
+  const options = {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    interaction: { mode: "index", intersect: false },
+    elements: { point: { radius: 0 } },
+    scales: { x: { ticks: { maxTicksLimit: 8 } } }
+  };
+
+  const donneesTemp = {
+    labels: etiquettes,
+    datasets: [
+      { label: "Intérieur", data: points.map(function (p) { return p.temp_int; }), borderColor: "#e0693a" },
+      { label: "Extérieur", data: points.map(function (p) { return p.temp_ext; }), borderColor: "#2f7fd8" }
+    ]
+  };
+  const donneesHum = {
+    labels: etiquettes,
+    datasets: [
+      { label: "Intérieur", data: points.map(function (p) { return p.hum_int; }), borderColor: "#1e7d4f" },
+      { label: "Extérieur", data: points.map(function (p) { return p.hum_ext; }), borderColor: "#7f8c8d" }
+    ]
+  };
+
+  if (graphTemp === null) {
+    graphTemp = new Chart(el("graph-temp"), { type: "line", data: donneesTemp, options: options });
+    graphHum = new Chart(el("graph-hum"), { type: "line", data: donneesHum, options: options });
+  } else {
+    graphTemp.data = donneesTemp;
+    graphTemp.update();
+    graphHum.data = donneesHum;
+    graphHum.update();
+  }
+}
+
+// Export CSV au format français (point-virgule, virgule décimale) pour Excel
+el("btn-csv").addEventListener("click", function () {
+  if (historique.length === 0) {
+    afficherMessage("Aucune mesure à exporter sur cette période.");
+    return;
+  }
+  let csv = "date;heure;temp_int;hum_int;temp_ext;hum_ext\n";
+  for (const p of historique) {
+    const d = new Date(p.horodatage * 1000);
+    const ligne = [d.toLocaleDateString("fr-FR"), d.toLocaleTimeString("fr-FR"), p.temp_int, p.hum_int, p.temp_ext, p.hum_ext];
+    csv += ligne.join(";").replace(/\./g, ",") + "\n";
+  }
+  const fichier = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+  const lien = document.createElement("a");
+  lien.href = URL.createObjectURL(fichier);
+  lien.download = "historique_breathehome_" + new Date().toISOString().slice(0, 10) + ".csv";
+  lien.click();
+});
+</script>
+</body>
+</html>
